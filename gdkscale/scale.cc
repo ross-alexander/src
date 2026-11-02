@@ -8,6 +8,7 @@
 ---------------------------------------------------------------------- */
 
 #include <map>
+#include <iostream>
 #include <string>
 
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <assert.h>
+#include <sys/stat.h>
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gdk/gdk.h>
@@ -123,7 +125,7 @@ int scale_cairo(scale_t *s)
 int scale_gegl(scale_t *s)
 {
 
-  g_autoptr (GeglNode) graph = gegl_node_new();
+  g_autoptr(GeglNode) graph = gegl_node_new();
 
   /* --------------------
      Get data from pixbuf
@@ -190,6 +192,15 @@ int scale(char *file, int size, double ratio, std::string alg, std::string forma
   fmap.emplace("pixbuf", &scale_pixbuf);
   fmap.emplace("cairo", &scale_cairo);
   fmap.emplace("gegl", &scale_gegl);
+
+  /* File sanity checks */
+
+  struct stat sb;
+  if (stat(file, &sb) != 0)
+    {
+      fprintf(stderr, "Failed to stat file %s: %s\n", file, strerror(errno));
+      exit(1);
+    }
   
   s.src_pixbuf = gdk_pixbuf_new_from_file(file, &error);
   assert(s.src_pixbuf != NULL);
@@ -252,6 +263,11 @@ int scale(char *file, int size, double ratio, std::string alg, std::string forma
 	  values[0] = (char*)"9";
 	}
       if (format.compare("jpeg") == 0)
+	{
+	  keys[0] = (char*)"quality";
+	  values[0] = (char*)"90";
+	}
+      if (format.compare("jxl") == 0)
 	{
 	  keys[0] = (char*)"quality";
 	  values[0] = (char*)"90";
