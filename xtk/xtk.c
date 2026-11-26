@@ -55,15 +55,23 @@ void** load_dynlib(const char *dir)
 	  snprintf(path, path_len, "%s/%s", dir, dirent->d_name);
 	  //	  dlerror();
 	  handle[lib_count] = dlopen(path, RTLD_LAZY|RTLD_LOCAL);
-	  char *error = dlerror();
-	  if (error)
-	    {
-	      printf("Failed to open %s: %s\n", dirent->d_name, error);
-	    }
-	  else
+	  if (handle[lib_count])
 	    {
 	      printf("Found dynamic library %s\n", path);
 	      lib_count++;
+	    }
+	  else
+	    {
+	      char *error = dlerror();
+	      if (error)
+		{
+		  printf("Failed to open %s: %s\n", dirent->d_name, error);
+		}
+	      else
+		{
+		  printf("Found dynamic library %s\n", path);
+		  lib_count++;
+		}
 	    }
 	}
     }
