@@ -1,6 +1,7 @@
 CFLAGS		= -Wall -std=c23 -g -D_GNU_SOURCE -fPIC -I.
 CXXFLAGS	= -Wall -std=c++17 -g -D_GNU_SOURCE -fPIC -I.
 LDFLAGS	=
+PKG_CONFIG 	?= pkg-config
 
 CFLAGS_CAIRO	= $(shell pkg-config --cflags cairo) 
 CFLAGS_XAW	= $(shell pkg-config --cflags cairo-xlib xaw7)
@@ -12,6 +13,8 @@ CFLAGS_GTK4	= $(shell pkg-config --cflags gtk4)
 CFLAGS_GEGL	= $(shell pkg-config --cflags gegl-0.4)
 CFLAGS_BABL	= $(shell pkg-config --cflags babl-0.1)
 CFLAGS_GLYCIN	= $(shell pkg-config --cflags glycin-2)
+CFLAGS_IMLIB	= $(shell pkg-config --cflags imlib2)
+CFLAGS_WAYLAND	= $(shell pkg-config --cflags wayland-client)
 
 LDLIBS_CAIRO	= $(shell pkg-config --libs cairo)
 LDLIBS_XAW	= $(shell pkg-config --libs xaw7)
@@ -22,9 +25,15 @@ LDLIBS_GTK4	= $(shell pkg-config --libs gtk4)
 LDLIBS_GEGL     = $(shell pkg-config --libs gegl-0.4) 
 LDLIBS_BABL     = $(shell pkg-config --libs babl-0.1) 
 LDLIBS_GLYCIN	= $(shell pkg-config --libs glycin-2)
+LDLIBS_IMLIB	= $(shell pkg-config --libs imlib2)
+LDLIBS_WAYLAND	= $(shell pkg-config --libs xkbcommon wayland-client)
 
-RENDER = render/gegl.so render/gdk.so render/cairo.so render/glycin.so
-DISPLAY = display/xcb.so display/xlib.so display/xaw.so display/gtk3.so display/gtk4.so
+WAYLAND_PROTOCOLS_DIR	= $(shell $(PKG_CONFIG) wayland-protocols --variable=pkgdatadir)
+WAYLAND_SCANNER		= $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
+XDG_SHELL_PROTOCOL	= $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+
+RENDER = render/gegl.so render/gdk.so render/cairo.so render/glycin.so render/imlib.so
+DISPLAY = display/xcb.so display/xlib.so display/xaw.so display/gtk3.so display/gtk4.so display/wayland.so
 
 ALL	= xtk $(RENDER) $(DISPLAY)
 
@@ -45,6 +54,16 @@ draw.o	: draw.c common.h
 	$(CC) $(CFLAGS) $(CFLAGS_CAIRO) -c $< -o $@
 
 # Display libraries
+
+xdg-shell-client.o: xdg-shell-client.c xdg-shell-client-protocol.h
+	$(CC) $(CFLAGS) -g -o $@ -c $<
+
+display/wayland.so	: xdg-shell-client.o wayland.o | display
+	$(CC) $(LDFLAGS) $^ -shared $(LDLIBS_WAYLAND) -o $@
+
+wayland.o	: wayland.c common.h xdg-shell-client-protocol.h
+	$(CC) $(CFLAGS) $(CFLAGS_CAIRO) $(CFLAGS_WAYLAND) -c $< -o $@
+
 
 display/gtk2.so	: gtk2.o | display
 	$(CC) $(LDFLAGS) $^ -shared $(LDLIBS_GTK2) -o $@
@@ -126,8 +145,24 @@ glycin.o : glycin.c common.h
 render/glycin.so : glycin.o | render
 	$(CC) $(LDFLAGS) $^ -shared $(LDLIBS_GLYCIN) $(LDLIBS_BABL)  -o $@
 
+imlib.o : imlib.c common.h
+	$(CC) $(CFLAGS) $(CFLAGS_IMLIB) $(CFLAGS_BABL) $(CFLAGS_CAIRO) -c $< -o $@
+
+render/imlib.so : imlib.o | render
+	$(CC) $(LDFLAGS) $^ -shared $(LDLIBS_IMLIB) $(LDLIBS_BABL)  -o $@
+
 render:
 	mkdir -p $@
+
+# --------------------
+# Wayland bits
+# --------------------
+
+xdg-shell-client-protocol.h:
+	$(WAYLAND_SCANNER) client-header $(XDG_SHELL_PROTOCOL) xdg-shell-client-protocol.h
+
+xdg-shell-client.c:
+	$(WAYLAND_SCANNER) private-code $(XDG_SHELL_PROTOCOL) xdg-shell-client.c
 
 clean:
 	rm -f *.o *~ $(ALL)

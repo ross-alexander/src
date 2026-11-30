@@ -53,9 +53,14 @@ struct client_state {
     /* Globals */
   struct wl_display *wl_display;
   struct wl_registry *wl_registry;
-  struct wl_shm *wl_shm;
   struct wl_compositor *wl_compositor;
   struct xdg_wm_base *xdg_wm_base;
+  struct wl_shm *wl_shm;
+  struct wl_seat *wl_seat;
+  struct wl_keyboard *wl_keyboard;
+  struct wl_pointer *wl_pointer;
+  struct wl_touch *wl_touch;
+  struct xkb_context *xkb_context;
 };
 
 struct toplevel_state {
@@ -65,13 +70,8 @@ struct toplevel_state {
   struct wl_surface *wl_surface;
   struct xdg_surface *xdg_surface;
   struct xdg_toplevel *xdg_toplevel;
-  struct wl_seat *wl_seat;
-  struct wl_keyboard *wl_keyboard;
-  struct wl_pointer *wl_pointer;
-  struct wl_touch *wl_touch;
   struct pointer_event pointer_event;
   struct xkb_state *xkb_state;
-  struct xkb_context *xkb_context;
   struct xkb_keymap *xkb_keymap;
   /* toplevel */
   int width, height;
@@ -89,7 +89,7 @@ static void xdg_toplevel_configure(void *data,
 				   struct xdg_toplevel *xdg_toplevel, int32_t width, int32_t height,
 				   struct wl_array *states)
 {
-  struct client_state *state = data;
+  struct toplevel_state *state = data;
   if (width == 0 || height == 0) {
     /* Compositor is deferring to us */
     return;
@@ -100,7 +100,7 @@ static void xdg_toplevel_configure(void *data,
 
 static void xdg_toplevel_close(void *data, struct xdg_toplevel *toplevel)
 {
-  struct client_state *state = data;
+  struct toplevel_state *state = data;
   state->closed = true;
 }
 
@@ -133,7 +133,7 @@ static const struct wl_buffer_listener wl_buffer_listener = {
 
    ---------------------------------------------------------------------- */
 
-static struct wl_buffer *draw_frame(struct client_state *state)
+static struct wl_buffer *draw_frame(struct toplevel_state *state)
 {
   const int width = state->width, height = state->height;
   int stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, width);
@@ -163,7 +163,7 @@ static struct wl_buffer *draw_frame(struct client_state *state)
   
   /* Create wayland shared memory buffer */
 
-  struct wl_shm_pool *pool = wl_shm_create_pool(state->wl_shm, fd, size);
+  struct wl_shm_pool *pool = wl_shm_create_pool(state->state->wl_shm, fd, size);
   struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_XRGB8888);
   wl_shm_pool_destroy(pool);
   close(fd);
@@ -210,7 +210,7 @@ static struct wl_buffer *draw_frame(struct client_state *state)
 
 static void xdg_surface_configure(void *data, struct xdg_surface *xdg_surface, uint32_t serial)
 {
-  struct client_state *state = data;
+  struct toplevel_state *state = data;
   xdg_surface_ack_configure(xdg_surface, serial);
 
   struct wl_buffer *buffer = draw_frame(state);
@@ -246,13 +246,13 @@ static const struct xdg_wm_base_listener xdg_wm_base_listener = {
 
 static void wl_keyboard_keymap(void *data, struct wl_keyboard *wl_keyboard, uint32_t format, int32_t fd, uint32_t size)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   assert(format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
   
   char *map_shm = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
   assert(map_shm != MAP_FAILED);
 
-  struct xkb_keymap *xkb_keymap = xkb_keymap_new_from_string(client_state->xkb_context, map_shm,
+  struct xkb_keymap *xkb_keymap = xkb_keymap_new_from_string(client_state->state->xkb_context, map_shm,
 							     XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
   munmap(map_shm, size);
   close(fd);
@@ -268,7 +268,7 @@ static void wl_keyboard_enter(void *data, struct wl_keyboard *wl_keyboard,
 			      uint32_t serial, struct wl_surface *surface,
 			      struct wl_array *keys)
 {
-       struct client_state *client_state = data;
+       struct toplevel_state *client_state = data;
        fprintf(stderr, "keyboard enter; keys pressed are:\n");
        uint32_t *key;
        wl_array_for_each(key, keys)
@@ -285,7 +285,7 @@ static void wl_keyboard_enter(void *data, struct wl_keyboard *wl_keyboard,
 static void wl_keyboard_key(void *data, struct wl_keyboard *wl_keyboard,
                uint32_t serial, uint32_t time, uint32_t key, uint32_t state)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   char buf[128];
   uint32_t keycode = key + 8;
   xkb_keysym_t sym = xkb_state_key_get_one_sym(client_state->xkb_state, keycode);
@@ -311,7 +311,7 @@ wl_keyboard_modifiers(void *data, struct wl_keyboard *wl_keyboard,
                uint32_t mods_latched, uint32_t mods_locked,
                uint32_t group)
 {
-       struct client_state *client_state = data;
+       struct toplevel_state *client_state = data;
        xkb_state_update_mask(client_state->xkb_state,
                mods_depressed, mods_latched, mods_locked, 0, 0, group);
 }
@@ -343,7 +343,7 @@ static void wl_pointer_enter(void *data, struct wl_pointer *wl_pointer,
 			     uint32_t serial, struct wl_surface *surface,
 			     wl_fixed_t surface_x, wl_fixed_t surface_y)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_ENTER;
   client_state->pointer_event.serial = serial;
   client_state->pointer_event.surface_x = surface_x;
@@ -353,7 +353,7 @@ static void wl_pointer_enter(void *data, struct wl_pointer *wl_pointer,
 static void wl_pointer_leave(void *data, struct wl_pointer *wl_pointer,
 			     uint32_t serial, struct wl_surface *surface)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.serial = serial;
   client_state->pointer_event.event_mask |= POINTER_EVENT_LEAVE;
 }
@@ -361,7 +361,7 @@ static void wl_pointer_leave(void *data, struct wl_pointer *wl_pointer,
 static void wl_pointer_motion(void *data, struct wl_pointer *wl_pointer, uint32_t time,
 			       wl_fixed_t surface_x, wl_fixed_t surface_y)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_MOTION;
   client_state->pointer_event.time = time;
   client_state->pointer_event.surface_x = surface_x, client_state->pointer_event.surface_y = surface_y;
@@ -370,7 +370,7 @@ static void wl_pointer_motion(void *data, struct wl_pointer *wl_pointer, uint32_
 static void wl_pointer_button(void *data, struct wl_pointer *wl_pointer, uint32_t serial,
 			      uint32_t time, uint32_t button, uint32_t state)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_BUTTON;
   client_state->pointer_event.time = time;
   client_state->pointer_event.serial = serial;
@@ -380,7 +380,7 @@ static void wl_pointer_button(void *data, struct wl_pointer *wl_pointer, uint32_
 static void wl_pointer_axis(void *data, struct wl_pointer *wl_pointer, uint32_t time,
 			    uint32_t axis, wl_fixed_t value)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_AXIS;
   client_state->pointer_event.time = time;
   client_state->pointer_event.axes[axis].valid = true;
@@ -389,14 +389,14 @@ static void wl_pointer_axis(void *data, struct wl_pointer *wl_pointer, uint32_t 
 
 static void wl_pointer_axis_source(void *data, struct wl_pointer *wl_pointer, uint32_t axis_source)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_AXIS_SOURCE;
   client_state->pointer_event.axis_source = axis_source;
 }
 
 static void wl_pointer_axis_stop(void *data, struct wl_pointer *wl_pointer, uint32_t time, uint32_t axis)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.time = time;
   client_state->pointer_event.event_mask |= POINTER_EVENT_AXIS_STOP;
   client_state->pointer_event.axes[axis].valid = true;
@@ -405,7 +405,7 @@ static void wl_pointer_axis_stop(void *data, struct wl_pointer *wl_pointer, uint
 static void wl_pointer_axis_discrete(void *data, struct wl_pointer *wl_pointer,
 				     uint32_t axis, int32_t discrete)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   client_state->pointer_event.event_mask |= POINTER_EVENT_AXIS_DISCRETE;
   client_state->pointer_event.axes[axis].valid = true;
   client_state->pointer_event.axes[axis].discrete = discrete;
@@ -413,7 +413,7 @@ static void wl_pointer_axis_discrete(void *data, struct wl_pointer *wl_pointer,
 
 static void wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
 {
-  struct client_state *client_state = data;
+  struct toplevel_state *client_state = data;
   struct pointer_event *event = &client_state->pointer_event;
   //   fprintf(stderr, "pointer frame @ %d: ", event->time);
 
@@ -439,9 +439,9 @@ static void wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
       if (event->state != WL_POINTER_BUTTON_STATE_RELEASED)
 	{
 	  if (event->button == 272)
-	    xdg_toplevel_move(client_state->xdg_toplevel, client_state->wl_seat, event->serial);
+	    xdg_toplevel_move(client_state->xdg_toplevel, client_state->state->wl_seat, event->serial);
 	  if (event->button == 273)
-	    xdg_toplevel_resize(client_state->xdg_toplevel, client_state->wl_seat, event->serial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+	    xdg_toplevel_resize(client_state->xdg_toplevel, client_state->state->wl_seat, event->serial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
 	}
     }
   uint32_t axis_events = POINTER_EVENT_AXIS
@@ -506,22 +506,30 @@ static void wl_seat_capabilities(void *data, struct wl_seat *wl_seat, uint32_t c
 {
   struct client_state *state = data;
 
-  printf("wl_seat_capabilities: entered function\n");
-  
   bool have_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
-  
-  if (have_pointer && state->wl_pointer == NULL)
+
+  if (have_pointer)
     {
-      state->wl_pointer = wl_seat_get_pointer(state->wl_seat);
-      wl_pointer_add_listener(state->wl_pointer, &wl_pointer_listener, state);
       printf("wl_seat_capabilities: have pointer\n");
+      if (state->wl_pointer == NULL)
+	{
+	  state->wl_pointer = wl_seat_get_pointer(state->wl_seat);
+	  wl_pointer_add_listener(state->wl_pointer, &wl_pointer_listener, state);
+	  printf("wl_seat_capabilities: pointer listener added\n");
+	}
+      else
+	{
+	  wl_pointer_release(state->wl_pointer);
+	  state->wl_pointer = NULL;
+	  printf("wl_seat_capabilities: pointer listener removed\n");
+	}
     }
-  else if (!have_pointer && state->wl_pointer != NULL)
+  else
     {
-      wl_pointer_release(state->wl_pointer);
       printf("wl_seat_capabilities: no pointer\n");
-      state->wl_pointer = NULL;
     }
+
+  return;
 
   bool have_keyboard = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
 
@@ -573,7 +581,7 @@ static void registry_global(void *data, struct wl_registry *wl_registry, uint32_
     else if (strcmp(interface, xdg_wm_base_interface.name) == 0)
       {
         state->xdg_wm_base = wl_registry_bind(wl_registry, name, &xdg_wm_base_interface, 1);
-        xdg_wm_base_add_listener(state->xdg_wm_base,&xdg_wm_base_listener, state);
+        xdg_wm_base_add_listener(state->xdg_wm_base, &xdg_wm_base_listener, state);
       }
     else if (strcmp(interface, wl_seat_interface.name) == 0)
       {
@@ -603,7 +611,16 @@ static const struct wl_registry_listener wl_registry_listener = {
 int do_xtk(int argc, char *argv[], unsigned int nwin, xtk_t **xtk)
 {
   struct client_state state;
+  struct toplevel_state toplevel;
+
   memset(&state, 0, sizeof(state));
+  memset(&toplevel, 0, sizeof(toplevel));
+  toplevel.state = &state;
+
+  for (unsigned int i = 0; i < sizeof(toplevel); i++)
+    printf("%02x ", ((unsigned char*)&toplevel)[i]);
+  printf("\n");
+
   state.wl_display = wl_display_connect(NULL);
   assert(state.wl_display);
 
@@ -612,14 +629,14 @@ int do_xtk(int argc, char *argv[], unsigned int nwin, xtk_t **xtk)
   if (nwin > 0)
     {
       xtk_t *img = xtk[0];
-      state.width = img->width;
-      state.height = img->height;
-      state.surface = img->source;
+      toplevel.width = img->width;
+      toplevel.height = img->height;
+      toplevel.surface = img->source;
     }
   else
     {
-      state.width = 640;
-      state.height = 480;
+      toplevel.width = 640;
+      toplevel.height = 480;
     }
   
   /* get registry */
@@ -635,24 +652,24 @@ int do_xtk(int argc, char *argv[], unsigned int nwin, xtk_t **xtk)
 
   printf("wayland: create surface\n");
 
-  state.wl_surface = wl_compositor_create_surface(state.wl_compositor);
+  toplevel.wl_surface = wl_compositor_create_surface(state.wl_compositor);
 
     /* Use XDG surface */
 
   printf("wayland: create XDG surface\n");
   
-  state.xdg_surface = xdg_wm_base_get_xdg_surface(state.xdg_wm_base, state.wl_surface);
-  xdg_surface_add_listener(state.xdg_surface, &xdg_surface_listener, &state);
+  toplevel.xdg_surface = xdg_wm_base_get_xdg_surface(state.xdg_wm_base, toplevel.wl_surface);
+  xdg_surface_add_listener(toplevel.xdg_surface, &xdg_surface_listener, &toplevel);
 
   /* Get toplevel surface */
 
   printf("wayland: Set surface to top level\n");
 
-  state.xdg_toplevel = xdg_surface_get_toplevel(state.xdg_surface);
-  xdg_toplevel_add_listener(state.xdg_toplevel, &xdg_toplevel_listener, &state);
-  xdg_toplevel_set_title(state.xdg_toplevel, "Example client");
+  toplevel.xdg_toplevel = xdg_surface_get_toplevel(toplevel.xdg_surface);
+  xdg_toplevel_add_listener(toplevel.xdg_toplevel, &xdg_toplevel_listener, &toplevel);
+  xdg_toplevel_set_title(toplevel.xdg_toplevel, "Example client");
 
-  wl_surface_commit(state.wl_surface);
+  wl_surface_commit(toplevel.wl_surface);
 
   while (wl_display_dispatch(state.wl_display))
     {

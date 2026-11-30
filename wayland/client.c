@@ -654,7 +654,7 @@ int main(int argc, char *argv[])
 
   state.width = 640;
   state.height = 480;
-  
+
   state.wl_display = wl_display_connect(NULL);
   assert(state.wl_display);
 

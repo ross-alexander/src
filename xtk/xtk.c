@@ -191,6 +191,11 @@ int main(int argc, char *argv[])
 	  do_xtk(argc - optind, &argv[optind], nwin, xtk);
 	  return 0;
 	}
+      else
+	{
+	  fprintf(stderr, "Function 'do_xtk' missing from %s\n", display_lib);
+	  exit(1);
+	}
     }
   printf("Unknown interface %s\n", display_lib);
 
