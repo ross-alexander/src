@@ -50,8 +50,17 @@ struct pointer_event {
 
 /* Wayland code */
 struct client_state {
+  const char *id;
     /* Globals */
   struct wl_display *wl_display;
+  struct xkb_context *xkb_context;
+};
+
+struct toplevel_state {
+  const char *id;
+  /* client state */
+  struct client_state *state;
+  /* Objects */
   struct wl_registry *wl_registry;
   struct wl_compositor *wl_compositor;
   struct xdg_wm_base *xdg_wm_base;
@@ -60,13 +69,6 @@ struct client_state {
   struct wl_keyboard *wl_keyboard;
   struct wl_pointer *wl_pointer;
   struct wl_touch *wl_touch;
-  struct xkb_context *xkb_context;
-};
-
-struct toplevel_state {
-  /* client state */
-  struct client_state *state;
-  /* Objects */
   struct wl_surface *wl_surface;
   struct xdg_surface *xdg_surface;
   struct xdg_toplevel *xdg_toplevel;
@@ -163,7 +165,7 @@ static struct wl_buffer *draw_frame(struct toplevel_state *state)
   
   /* Create wayland shared memory buffer */
 
-  struct wl_shm_pool *pool = wl_shm_create_pool(state->state->wl_shm, fd, size);
+  struct wl_shm_pool *pool = wl_shm_create_pool(state->wl_shm, fd, size);
   struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_XRGB8888);
   wl_shm_pool_destroy(pool);
   close(fd);
@@ -415,7 +417,8 @@ static void wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
 {
   struct toplevel_state *client_state = data;
   struct pointer_event *event = &client_state->pointer_event;
-  //   fprintf(stderr, "pointer frame @ %d: ", event->time);
+  
+  // fprintf(stderr, "wl_pointer_frame: @ %d\n", event->time);
 
   if (event->event_mask & POINTER_EVENT_ENTER)
     {
@@ -435,13 +438,14 @@ static void wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
   if (event->event_mask & POINTER_EVENT_BUTTON)
     {
       char *state = event->state == WL_POINTER_BUTTON_STATE_RELEASED ? "released" : "pressed";
+      fprintf(stdout, "wl_pointer_frame: %s\n", client_state->id);
       fprintf(stderr, "button %d %s\n", event->button, state);
       if (event->state != WL_POINTER_BUTTON_STATE_RELEASED)
 	{
 	  if (event->button == 272)
-	    xdg_toplevel_move(client_state->xdg_toplevel, client_state->state->wl_seat, event->serial);
+	    xdg_toplevel_move(client_state->xdg_toplevel, client_state->wl_seat, event->serial);
 	  if (event->button == 273)
-	    xdg_toplevel_resize(client_state->xdg_toplevel, client_state->state->wl_seat, event->serial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+	    xdg_toplevel_resize(client_state->xdg_toplevel, client_state->wl_seat, event->serial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
 	}
     }
   uint32_t axis_events = POINTER_EVENT_AXIS
@@ -504,7 +508,7 @@ static const struct wl_pointer_listener wl_pointer_listener = {
 
 static void wl_seat_capabilities(void *data, struct wl_seat *wl_seat, uint32_t capabilities)
 {
-  struct client_state *state = data;
+  struct toplevel_state *state = data;
 
   bool have_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
 
@@ -528,8 +532,6 @@ static void wl_seat_capabilities(void *data, struct wl_seat *wl_seat, uint32_t c
     {
       printf("wl_seat_capabilities: no pointer\n");
     }
-
-  return;
 
   bool have_keyboard = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
 
@@ -569,7 +571,10 @@ static const struct wl_seat_listener wl_seat_listener = {
 
 static void registry_global(void *data, struct wl_registry *wl_registry, uint32_t name, const char *interface, uint32_t version)
 {
-    struct client_state *state = data;
+    struct toplevel_state *state = data;
+
+    printf("registry_global: %s\n", interface);
+    
     if (strcmp(interface, wl_shm_interface.name) == 0)
       {
         state->wl_shm = wl_registry_bind(wl_registry, name, &wl_shm_interface, 1);
@@ -611,65 +616,73 @@ static const struct wl_registry_listener wl_registry_listener = {
 int do_xtk(int argc, char *argv[], unsigned int nwin, xtk_t **xtk)
 {
   struct client_state state;
-  struct toplevel_state toplevel;
+  //  struct toplevel_state toplevel;
 
   memset(&state, 0, sizeof(state));
-  memset(&toplevel, 0, sizeof(toplevel));
-  toplevel.state = &state;
+  //  memset(&toplevel, 0, sizeof(toplevel));
 
-  for (unsigned int i = 0; i < sizeof(toplevel); i++)
-    printf("%02x ", ((unsigned char*)&toplevel)[i]);
-  printf("\n");
+  state.id = "global";
 
   state.wl_display = wl_display_connect(NULL);
   assert(state.wl_display);
+  state.xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
   /* set default frame size */
 
-  if (nwin > 0)
-    {
-      xtk_t *img = xtk[0];
-      toplevel.width = img->width;
-      toplevel.height = img->height;
-      toplevel.surface = img->source;
-    }
-  else
-    {
-      toplevel.width = 640;
-      toplevel.height = 480;
-    }
-  
-  /* get registry */
+  unsigned int n_toplevels = nwin > 0 ? nwin : 1;
+  struct toplevel_state *toplevels = calloc(sizeof(struct toplevel_state), n_toplevels);
 
-  printf("wayland: get registry\n");
+  for (int i = 0; i < n_toplevels; i++)
+    {
+      struct toplevel_state* toplevel = &toplevels[i];
+      toplevel->id = "toplevel";
+      toplevel->state = &state;
+      
+      if (nwin > 0)
+	{
+	  toplevel->width = xtk[i]->width;
+	  toplevel->height = xtk[i]->height;
+	  toplevel->surface = xtk[i]->source;
+	}
+      else
+	{
+      toplevel->width = 640;
+      toplevel->height = 480;
+      toplevel->surface = nullptr;
+	}
   
-  state.wl_registry = wl_display_get_registry(state.wl_display);
-  state.xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-  wl_registry_add_listener(state.wl_registry, &wl_registry_listener, &state);
-  wl_display_roundtrip(state.wl_display);
+      /* get registry */
+
+      printf("wayland: get registry\n");
+  
+      toplevel->wl_registry = wl_display_get_registry(state.wl_display);
+      wl_registry_add_listener(toplevel->wl_registry, &wl_registry_listener, toplevel);
+  
+      wl_display_roundtrip(state.wl_display);
 
   /* Create surface with compositor */
 
-  printf("wayland: create surface\n");
+      printf("wayland: create surface\n");
 
-  toplevel.wl_surface = wl_compositor_create_surface(state.wl_compositor);
+      toplevel->wl_surface = wl_compositor_create_surface(toplevel->wl_compositor);
 
-    /* Use XDG surface */
+      /* Use XDG surface */
+      
+      printf("wayland: create XDG surface\n");
+      
+      toplevel->xdg_surface = xdg_wm_base_get_xdg_surface(toplevel->xdg_wm_base, toplevel->wl_surface);
+      xdg_surface_add_listener(toplevel->xdg_surface, &xdg_surface_listener, toplevel);
 
-  printf("wayland: create XDG surface\n");
-  
-  toplevel.xdg_surface = xdg_wm_base_get_xdg_surface(state.xdg_wm_base, toplevel.wl_surface);
-  xdg_surface_add_listener(toplevel.xdg_surface, &xdg_surface_listener, &toplevel);
+      /* Get toplevel surface */
+      
+      printf("wayland: Set surface to top level\n");
+      
+      toplevel->xdg_toplevel = xdg_surface_get_toplevel(toplevel->xdg_surface);
+      xdg_toplevel_add_listener(toplevel->xdg_toplevel, &xdg_toplevel_listener, toplevel);
+      xdg_toplevel_set_title(toplevel->xdg_toplevel, "Example client");
 
-  /* Get toplevel surface */
-
-  printf("wayland: Set surface to top level\n");
-
-  toplevel.xdg_toplevel = xdg_surface_get_toplevel(toplevel.xdg_surface);
-  xdg_toplevel_add_listener(toplevel.xdg_toplevel, &xdg_toplevel_listener, &toplevel);
-  xdg_toplevel_set_title(toplevel.xdg_toplevel, "Example client");
-
-  wl_surface_commit(toplevel.wl_surface);
+      wl_surface_commit(toplevel->wl_surface);
+    }
 
   while (wl_display_dispatch(state.wl_display))
     {
