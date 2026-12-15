@@ -93,21 +93,30 @@ xtk_t* create(int w, int h, char *path)
   xtk->width = w;
   xtk->height = h;
 
-  Imlib_Image img = imlib_load_image(path);
+  Imlib_Image img = imlib_load_image_frame(path, 1);
   if (!img)
     {
-      printf("Failed to load %s\n", path);
-      return nullptr;
+      char *message = nullptr;
+      int n = snprintf(message, 0, "Failed to load %s\n", path);
+      message = calloc(n + 1, 1);
+      snprintf(message, n + 1, "Failed to load %s\n", path);
+      xtk->title = message;
+      xtk->source = xtk_cairo_message(w, h, message);
+      return xtk;
     }
   
   // Set the current image context
   imlib_context_set_image(img);
 
+  Imlib_Frame_Info info;
+  imlib_image_get_frame_info(&info);
+  
   // Retrieve original dimensions
   int width = imlib_image_get_width();
   int height = imlib_image_get_height();
-  const char *fmt = imlib_image_format();
-  printf("Original size: %d × %d [%s]\n", width, height, fmt);
+  // const char *fmt = imlib_image_format();
+
+  printf("Original size: %d × %d [%d frames]\n", width, height, info.frame_count);
 
   cairo_surface_t *surface = imlib_cairo_babl_convert(img);
   xtk->width = cairo_image_surface_get_width(surface);
