@@ -3,6 +3,8 @@
 #include <string.h>
 #include <cairo.h>
 
+#include <assert.h>
+
 #include <Imlib2.h>
 #include <babl/babl.h>
 
@@ -50,6 +52,9 @@ cairo_surface_t *imlib_cairo_babl_convert(Imlib_Image img)
   dst_format = babl_format("cairo-ARGB32");
       
   cairo_surface_t *surface = cairo_image_surface_create(cairo_format, width, height);
+
+  assert(surface);
+  
   /*
   cairo_t *cr = cairo_create(surface);
   cairo_set_source_rgb(cr, 1.0, 0.0, 0.0);
@@ -57,8 +62,14 @@ cairo_surface_t *imlib_cairo_babl_convert(Imlib_Image img)
   cairo_destroy(cr);
   */
   cairo_surface_flush(surface);
+
+  const Babl *fish = babl_fish(src_format, dst_format); 
+
+  assert(src_format);
+  assert(dst_format);
+  assert(fish);
   
-  babl_process_rows(babl_fish(src_format, dst_format),
+  babl_process_rows(fish,
 		    imlib_image_get_data_for_reading_only(),
 		    width * 4,
 		    cairo_image_surface_get_data(surface),
@@ -95,8 +106,8 @@ xtk_t* create(int w, int h, char *path)
   // Retrieve original dimensions
   int width = imlib_image_get_width();
   int height = imlib_image_get_height();
-
-  printf("Original size: %d × %d\n", width, height);
+  const char *fmt = imlib_image_format();
+  printf("Original size: %d × %d [%s]\n", width, height, fmt);
 
   cairo_surface_t *surface = imlib_cairo_babl_convert(img);
   xtk->width = cairo_image_surface_get_width(surface);
