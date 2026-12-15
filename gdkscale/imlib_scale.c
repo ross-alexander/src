@@ -5,6 +5,8 @@
 #include <getopt.h>
 #include <regex.h>
 
+#include <assert.h>
+
 #include <Imlib2.h>
 #include <babl/babl.h>
 #include <cairo/cairo.h>
@@ -79,7 +81,7 @@ int image_scale(int cairo, double scale, const char *format, const char *inpath,
     }
   
   // 1. Load the original image
-  Imlib_Image img = imlib_load_image(inpath);
+  Imlib_Image img = imlib_load_image_frame(inpath, 1);
   if (!img)
     {
       printf("Failed to load %s\n", inpath);
@@ -89,11 +91,15 @@ int image_scale(int cairo, double scale, const char *format, const char *inpath,
   // Set the current image context
   imlib_context_set_image(img);
 
+
+  Imlib_Frame_Info info;
+  imlib_image_get_frame_info(&info);
+  
   // Retrieve original dimensions
   int width = imlib_image_get_width();
   int height = imlib_image_get_height();
 
-  printf("Original size: %d × %d\n", width, height);
+  printf("Original size: %d × %d [%d frames]\n", width, height, info.frame_count);
 
 
   if (cairo)
@@ -118,18 +124,22 @@ int image_scale(int cairo, double scale, const char *format, const char *inpath,
   printf("Scaled size: %d × %d\n", new_w, new_h);
   
   Imlib_Image scaled_img = imlib_create_cropped_scaled_image(0, 0, width, height, new_w, new_h);
-
+  
   if (scaled_img)
     {
       // Free the original and set context to the scaled image
+      printf("Image scaled, freeing original\n");
       imlib_free_image();
       imlib_context_set_image(scaled_img);
+    }
+  else
+    {
+      printf("Image scale failed\n");
     }
   
   // 3. Save the resulting image
   
   imlib_image_set_format(format);
-
 
   char *save_path;
   
@@ -142,17 +152,18 @@ int image_scale(int cairo, double scale, const char *format, const char *inpath,
       save_path = calloc(sizeof(char), strlen(ext->file) + strlen(format) + 2);
       snprintf(save_path, strlen(ext->file) + strlen(format) + 2, "%s.%s", ext->file, format);
     }
-  
+
   imlib_image_attach_data_value("quality", NULL, 90, NULL);
   imlib_image_attach_data_value("compression", NULL, 8, NULL);
   
   imlib_save_image(save_path);
-  free(save_path);
+
+  printf("Image scaled and saved successfully to %s.\n", save_path);
   
   // 4. Clean up memory
 
+  free(save_path);
   imlib_free_image();
-  printf("Image scaled and saved successfully.\n");
   return 1;
 }  
 
