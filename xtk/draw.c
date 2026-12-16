@@ -5,6 +5,24 @@
 
 #include "common.h"
 
+
+/* ----------------------------------------------------------------------
+--
+-- xtk_cairo_message
+--
+---------------------------------------------------------------------- */
+
+cairo_surface_t* xtk_cairo_message(int w, int h, const char *s)
+{
+  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+  cairo_t *cr = cairo_create(surface);
+  cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+  cairo_paint(cr);
+  cairo_destroy(cr);
+  return surface;
+}
+
+
 /* ----------------------------------------------------------------------
 --
 -- xtk_cairo_draw

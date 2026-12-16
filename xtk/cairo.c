@@ -41,4 +41,3 @@ xtk_t* create(int w, int h, char *path)
     }
   return xtk;
 }
-

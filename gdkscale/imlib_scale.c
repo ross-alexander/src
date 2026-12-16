@@ -91,7 +91,6 @@ int image_scale(int cairo, double scale, const char *format, const char *inpath,
   // Set the current image context
   imlib_context_set_image(img);
 
-
   Imlib_Frame_Info info;
   imlib_image_get_frame_info(&info);
   
