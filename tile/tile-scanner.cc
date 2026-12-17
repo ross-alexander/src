@@ -218,7 +218,6 @@ int rescan(lua_State *L)
   scanner_t *scanner = *(scanner_t**)lua_touserdata(L, 1);
 
   lua_newtable(L);
-  int res = lua_gettop(L);
 
   /* --------------------
      Clear any existing list
@@ -252,7 +251,7 @@ int scanner_t___tostring(lua_State *L)
   scanner_t **scannerp = (scanner_t**)lua_touserdata(L, 1);
   scanner_t* scanner = *scannerp;
   unsigned int len = 0;
-  for (int i = 0; i < scanner->dir.size(); i++)
+  for (unsigned int i = 0; i < scanner->dir.size(); i++)
     {
       len += strlen(scanner->dir[i].c_str()) + 2;
     }
@@ -264,9 +263,9 @@ int scanner_t___tostring(lua_State *L)
     {
       snprintf(buf + index, 1024 + len - index, " [");
       index = strlen(buf);
-      for (int i = 0; i < scanner->dir.size(); i++)
+      for (unsigned int i = 0; i < scanner->dir.size(); i++)
 	{
-	  snprintf(buf + index, 1024 + len - index, "%s", scanner->dir[i]);
+	  snprintf(buf + index, 1024 + len - index, "%s", scanner->dir[i].c_str());
 	  index = strlen(buf);
 	  if (i < scanner->dir.size()-1)
 	    {
@@ -288,7 +287,8 @@ int scanner_index(lua_State *L)
   //  printf("++ %d ++ %s\n", lua_gettop(L), lua_typename(L, lua_type(L, 1)));
   //  printf("++ %d ++ %s\n", lua_gettop(L), lua_typename(L, lua_type(L, 2)));
 
-  scanner_t *scanner = *(scanner_t**)lua_touserdata(L, 1);
+  // scanner_t *scanner = *(scanner_t**)lua_touserdata(L, 1);
+  
   const char* key = luaL_checkstring(L, 2);
 
   lua_pushvalue(L, lua_upvalueindex(1));
