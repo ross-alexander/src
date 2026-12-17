@@ -143,8 +143,8 @@ int tile_pixbuf_t___tostring(lua_State *L)
     {
       int width = gdk_pixbuf_get_width(pixbuf->pixbuf);
       int height = gdk_pixbuf_get_height(pixbuf->pixbuf);
-      int alpha = gdk_pixbuf_get_has_alpha(pixbuf->pixbuf);
       int depth = gdk_pixbuf_get_bits_per_sample(pixbuf->pixbuf);
+      //      int alpha = gdk_pixbuf_get_has_alpha(pixbuf->pixbuf);
       
       std::string s = fmt::sprintf("tile_pixbuf_t(%s %d x %d x %d)", pixbuf->path ? pixbuf->path : "null", width, height, depth);
       lua_pushstring(L, s.c_str());
