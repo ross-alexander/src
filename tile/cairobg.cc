@@ -117,9 +117,7 @@ const char* scanner_t::random()
 
 void scanner_t::rescan_dir(std::string dirpath)
 {
-  DIR *dirp;
   unsigned flen = pathconf(dirpath.c_str(), _PC_NAME_MAX) + 1;
-  unsigned dlen = offsetof(struct dirent, d_name) + flen;
   char *path = (char*)calloc(flen, 1);
   struct dirent **namelist;
   struct stat statbuf;
@@ -146,7 +144,7 @@ void scanner_t::rescan_dir(std::string dirpath)
     }
   else
     {
-      fprintf(stderr, "scandir %s failed: %s\n", dirpath, strerror(errno));
+      fprintf(stderr, "scandir %s failed: %s\n", dirpath.c_str(), strerror(errno));
     }
   free(path);
 } 
